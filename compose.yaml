@@ -16,7 +16,7 @@ services:
 
   kafka:
     image: confluentinc/cp-kafka:7.5.2
-    container_name: kafka
+    container_name: url_shortner_kafka
     ports:
       - "9093:9093"
       - "9094:9094"

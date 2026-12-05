@@ -3,9 +3,9 @@ package com.example.url_shortner.service;
 import com.example.url_shortner.dtos.ShortUrlResponse;
 import com.example.url_shortner.dtos.StatsResponse;
 import com.example.url_shortner.dtos.UrlCreationRequest;
-import com.example.url_shortner.entity.Click;
 import com.example.url_shortner.entity.Link;
 import com.example.url_shortner.exceptionhandler.FunctionalException;
+import com.example.url_shortner.kafka.ClickEventProducer;
 import com.example.url_shortner.repository.ClickRepository;
 import com.example.url_shortner.repository.LinkRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +25,7 @@ import java.util.Map;
 public class UrlService {
     private final LinkRepository linkRepository;
     private final ClickRepository clickRepository;
+    private final ClickEventProducer kafkaProducer;
 
     private static final String ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final int SHORT_CODE_LENGTH = 7;
@@ -75,16 +76,7 @@ public class UrlService {
                 .orElseThrow(() -> new FunctionalException(HttpStatus.NOT_FOUND, "Link does not exist"));
 
         // A failed analytics write must never break the redirect itself
-        // will be replaced by kafka
-        try {
-            Click click = new Click();
-            click.setLink(link);
-            click.setClickedAt(LocalDateTime.now());
-            click.setReferrer(truncate(referrer)); // to limit referrer to 255 char only
-            clickRepository.save(click);
-        } catch (Exception e) {
-            log.warn("Could not record click for {}", shortCode, e);
-        }
+        kafkaProducer.publish(link.getId(), truncate(referrer));
         return link.getOriginalUrl();
     }
 
