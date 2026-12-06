@@ -35,6 +35,8 @@ A visitor submits a valid long URL, optionally chooses an alias, receives a shor
 5. **Given** an unknown short code, **When** a visitor opens it, **Then** the system returns HTTP 404.
 6. **Given** any create or redirect request, **When** it is made without credentials, **Then** the visitor can use the public service without being asked to log in.
 7. **Given** a visitor has exceeded the configured link-creation limit, **When** they submit another creation request, **Then** the system returns HTTP 429 while redirects and statistics remain available.
+8. **Given** a destination URL exceeds 2048 characters, **When** a visitor submits it, **Then** the system returns HTTP 400 with a clear validation message.
+9. **Given** the limiter's Redis store is unavailable, **When** a visitor submits a valid creation request, **Then** creation is allowed and a warning is logged.
 
 ---
 
@@ -92,6 +94,7 @@ A maintainer can run the service, understand its API and configuration, and make
 - Alias is shorter than 3 or longer than 20 characters, contains disallowed characters, or conflicts with an existing code.
 - A generated code collides with an existing code, including a collision at save time.
 - The destination URL is missing, malformed, or uses a scheme other than HTTP or HTTPS.
+- The destination URL exceeds 2048 characters.
 - The requested short code does not exist.
 - The click has no referrer.
 - The referrer is malformed or contains sensitive path, query, or fragment data.
@@ -100,13 +103,14 @@ A maintainer can run the service, understand its API and configuration, and make
 - Analytics processing is delayed while a visitor requests statistics.
 - The service approaches its link-count, redirect-volume, latency, or availability targets.
 - A visitor exceeds the configured link-creation rate limit.
+- The limiter's Redis store is unavailable during link creation.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: The system MUST allow any visitor to create and use short links without login.
-- **FR-002**: The system MUST accept valid HTTP or HTTPS destination URLs and reject invalid or missing destinations with HTTP 400.
+- **FR-002**: The system MUST accept valid HTTP or HTTPS destination URLs up to 2048 characters. It MUST reject invalid, missing, or longer destinations with HTTP 400 and a clear validation message. For a URL exceeding the length limit, the response message MUST be `originalUrl must be 2048 characters or fewer.`
 - **FR-003**: The system MUST allow an optional custom alias from 3 through 20 characters. Valid characters are ASCII letters, digits, `_`, and `-`. Invalid aliases MUST return HTTP 400, and an alias already in use MUST return HTTP 409.
 - **FR-004**: When no custom alias is provided, the system MUST generate a unique fixed-length code between 6 and 7 characters. The existing implementation uses 7 characters.
 - **FR-005**: Link creation MUST preserve the current `POST /api/urls` contract and return HTTP 201 on success.
@@ -124,7 +128,7 @@ A maintainer can run the service, understand its API and configuration, and make
 - **FR-017**: The project MUST provide a README and design document with startup instructions, endpoints, environment variables, and documented design decisions. Both documents MUST include exactly this statement: "Statistics are public by design, matching the open-access requirement. Referrers are stored as origins only."
 - **FR-018**: The project MUST include a repeatable method to measure redirect latency and document the measured result and test conditions in the README.
 - **FR-019**: Click records MUST be retained for the lifetime of their link and MUST NOT expire independently in v1.
-- **FR-020**: Link creation MUST enforce a configurable request limit and return HTTP 429 when that limit is exceeded. This limit MUST NOT apply to redirects or statistics.
+- **FR-020**: Link creation MUST enforce a configurable request limit, initially 20 requests per minute per client IP, configured in `application.yaml`, and return HTTP 429 when that limit is exceeded. This limit MUST NOT apply to redirects or statistics. If the limiter's Redis store is unavailable, creation is allowed and a warning is logged.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -146,9 +150,9 @@ Status reflects the user's reported local observations and source review; it is 
 
 ### Measurable Outcomes
 
-- **SC-001**: The service retains at least 10 million unique link mappings without code reuse or mapping loss.
-- **SC-002**: The service handles a monthly volume of 100 million redirects, approximately 39 redirects per second on average, under the documented reference test profile.
-- **SC-003**: At least 99.9% of monthly service time is available for valid link redirects, measured by the documented monitoring or test method.
+- **SC-001**: The service retains at least 10 million unique link mappings without code reuse or mapping loss. A repeatable capacity check loads 10 million links into an isolated test database and records lookup time, create time, and table size.
+- **SC-002**: The service handles a monthly volume of 100 million redirects, approximately 39 redirects per second on average, under the documented reference test profile; the load test also records a higher-burst result.
+- **SC-003**: At least 99.9% of monthly service time is available for valid link redirects. A documented uptime check records health-check failures; calculate monthly downtime against the 99.9% target (about 43 minutes in a 30-day month).
 - **SC-004**: At least 95% of redirects complete in under 100 ms under the documented reference load. The percentile and load profile are planning assumptions to make the approximate target measurable.
 - **SC-005**: A known link redirects to its original URL after a cache miss, on a valid cache hit, and when the cache is unavailable.
 - **SC-006**: Stopping analytics processing does not change the destination or prevent a valid link from redirecting.
@@ -167,7 +171,7 @@ Status reflects the user's reported local observations and source review; it is 
 - Click records have no separate retention limit in v1 and remain for the lifetime of their link.
 - A referrer origin consists of its scheme, host, and non-default port. Missing or unusable referrers are grouped as `direct`.
 - Per-click statistics use pagination and newest-first ordering; the plan can set the page size and pagination mechanism.
-- Link creation is rate-limited, while redirects and statistics are not subject to that limit. The plan will define the threshold and enforcement method.
+- Link creation is rate-limited at an initial configurable default of 20 requests per minute per client IP; if the Redis store is unavailable, creation is allowed and a warning is logged.
 - The approximate 100 ms latency target is evaluated at the 95th percentile under a documented workload averaging 39 redirects per second. The plan should make the test profile and environment explicit.
 - Link creation, redirects, and statistics are public without login. Device analytics and automatic link cleanup are out of scope for v1.
 - Redis is the agreed cache technology; PostgreSQL remains the durable source of link mappings, and Kafka remains the asynchronous click-processing technology.

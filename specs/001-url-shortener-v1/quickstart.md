@@ -8,7 +8,7 @@ This guide describes checks to run after implementation. It does not claim that 
 - Docker with Docker Compose
 - Maven Wrapper (`mvnw.cmd` on Windows)
 - OpenAPI Generator runs automatically during Maven's `generate-sources` phase; generated API interfaces and models are written under `target/generated-sources/openapi`.
-- k6 for the latency measurement
+- k6 for the redirect load measurement
 
 ## Start the services
 
@@ -30,7 +30,7 @@ For a full local Compose run, use the app overlay, which builds the application 
 docker compose -f compose.yaml -f compose.app.yaml up --build
 ```
 
-For an existing local database, back it up and run `scripts/migrations/normalize-click-referrers.sql` before enabling the public origin-only stats response. The script must preserve click rows and timestamps.
+Flyway applies versioned migrations from `src/main/resources/db/migration` at startup. Back up and baseline an existing database at the documented schema version before enabling Flyway; verify the baseline and click-referrer migration preserve all links, click IDs, link IDs, and timestamps.
 
 Check the minimal health response at `GET /actuator/health`. It must not expose dependency or configuration details.
 
@@ -93,7 +93,7 @@ The Maven build generates API interfaces and request/response models from `specs
 
 ## Measure redirect latency
 
-Use the version-controlled k6 script and record the machine, Java version, container image versions, cache warm-up, request mix, error rate, throughput, and p95. Test a sustained 39 redirects/second reference workload and a separate burst profile. The target is p95 below 100 ms with errors reported separately. Repeat with cold cache and Redis/Kafka unavailable. A short local run does not establish the 99.9% monthly availability target.
+Use the version-controlled k6 script and record the machine, Java version, container image versions, cache warm-up, request mix, error rate, throughput, and p95. Test a sustained 39 redirects/second reference workload and a separate burst profile. Run the profile at about 39 redirects per second and at a higher burst. The target is p95 below 100 ms with errors reported separately. Repeat with cold cache and Redis/Kafka unavailable. A short local run does not establish the 99.9% monthly availability target; use the documented uptime check for monthly accounting.
 
 ## Documentation statement
 

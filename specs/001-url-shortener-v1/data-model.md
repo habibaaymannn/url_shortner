@@ -7,8 +7,8 @@ Represents the durable mapping from a public short code to its destination.
 | Attribute | Type / constraint | Notes |
 |---|---|---|
 | `id` | UUID, primary key | Existing identity used by click events. |
-| `shortCode` | String, unique, 1-20 chars | Auto-generated code is fixed at 7 chars; aliases are 3-20 chars using letters, digits, `_`, or `-`. |
-| `originalUrl` | String, required, max 2048 chars | Valid HTTP or HTTPS URL. Immutable in v1. |
+| `shortCode` | String, unique, 3-20 chars | Auto-generated code is fixed at 7 chars; aliases are 3-20 chars using letters, digits, `_`, or `-`. |
+| `originalUrl` | String, required, max 2048 chars | Valid HTTP or HTTPS URL. Invalid input returns HTTP 400 with a clear validation message; over-limit input returns `originalUrl must be 2048 characters or fewer.` Immutable in v1. |
 | `createdAt` | Local date-time | Preserve current response and stored semantics. |
 
 Short links do not expire in v1. PostgreSQL remains authoritative. A unique constraint on `short_code` is required to prevent duplicate mappings under concurrent creation.
@@ -48,11 +48,11 @@ The Kafka message key remains the link UUID. The message value carries only the 
 
 Redis is disposable cache state. Cache miss or Redis failure falls back to PostgreSQL. Link mappings are immutable in v1, so no update invalidation flow is required.
 
-## Creation rate-limit bucket
+## Creation rate-limit counter
 
-Redis stores shared token-bucket state keyed by a normalized client IP identifier for link creation. Initial configurable policy: capacity/refill equivalent to 20 requests per minute. Bucket state expires after it can no longer affect the next quota window. Requests that exceed the policy receive HTTP 429 and `Retry-After`. Redirects and statistics do not consume tokens.
+Redis stores a shared counter keyed by a normalized client IP identifier for link creation. The initial configurable policy allows 20 requests per minute and is set in `application.yaml`. The counter expires after its 60-second window; requests above the limit receive HTTP 429 and `Retry-After`. Redirects and statistics do not consume the counter. If Redis is unavailable, creation is allowed and a warning is logged.
 
-If Redis is unavailable, creation fails open to preserve the availability goal; the degraded limit state must be observable. Client IP is taken from the socket unless a trusted proxy is configured.
+Client IP is taken from the socket unless a trusted proxy is configured. Forwarded-IP headers are trusted only when supplied by that configured proxy.
 
 ## Indexes and volume
 

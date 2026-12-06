@@ -26,11 +26,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ShortUrlResponse'
         '400':
-          description: Destination or alias is invalid
+          description: Destination is missing, invalid, or exceeds 2048 characters, or alias is invalid; an over-limit URL returns the documented validation message.
           content:
             text/plain:
               schema:
                 type: string
+                example: originalUrl must be 2048 characters or fewer.
         '409':
           description: Requested alias is already in use
           content:

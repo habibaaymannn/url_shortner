@@ -72,15 +72,25 @@ Sources: [Spring Data JPA scrolling](https://docs.spring.io/spring-data/jpa/refe
 
 ## Creation rate limit
 
-**Decision**: Enforce a shared Redis-backed token bucket for `POST /api/urls` only. Start with a configurable default of 20 requests per minute per client IP, return HTTP 429 and `Retry-After` when exhausted, and do not limit redirect or statistics requests. If Redis is unavailable, fail open for creation to preserve availability and log/measure the degraded protection.
+**Decision**: Use a simple shared Redis counter with a 60-second expiry for `POST /api/urls` only. Set the initial configurable default to 20 requests per minute per client IP in `application.yaml`; return HTTP 429 with `Retry-After` when exceeded. Do not limit redirects or statistics. If Redis is unavailable, allow creation and log a warning.
 
-**Rationale**: Shared state prevents each application instance from applying a separate limit. The chosen initial limit is above the project's average total creation rate (about 0.3/s) and remains configurable. A local in-memory bucket would reset on restart and split quotas across instances. No gateway is added.
+**Rationale**: Shared counter state applies the configured limit across application instances without adding a rate-limiting library. A per-process counter would reset on restart and split the limit across instances. No gateway is added.
 
 **Proxy consideration**: Use the socket peer address unless the deployment explicitly configures a trusted proxy. Forwarded-IP headers are spoofable when accepted from arbitrary clients; a trusted edge must strip client-provided forwarded headers and write its own.
 
-**Validation**: Verify the allowed quota, 429 and retry hint after exhaustion, independent limits for separate clients, redirects/statistics remain unthrottled, and fail-open behavior if Redis is down.
+**Validation**: Verify the allowed quota and expiry, 429 and retry hint after exhaustion, independent counters for separate clients, redirects/statistics remain unthrottled, and the warning plus allowed creation behavior if Redis is down.
 
-Sources: [Bucket4j distributed rate limiting](https://bucket4j.com/8.23.0/toc.html), [RFC 6585 §4 (429)](https://www.rfc-editor.org/rfc/rfc6585#section-4), [Spring forwarded-header guidance](https://docs.spring.io/spring-framework/reference/7.0-SNAPSHOT/web/webmvc/filters.html).
+Sources: [RFC 6585 section 4 (429)](https://www.rfc-editor.org/rfc/rfc6585#section-4), [Spring forwarded-header guidance](https://docs.spring.io/spring-framework/reference/7.0-SNAPSHOT/web/webmvc/filters.html).
+
+## Flyway migration location
+
+**Decision**: Use Flyway with PostgreSQL support for schema and data migrations. Place versioned SQL scripts in Spring Boot's default `src/main/resources/db/migration` location. Back up and baseline existing databases before enabling migrations; include an initial schema migration for fresh databases and a later referrer-normalization migration. Do not use Hibernate schema update as a second schema-management mechanism.
+
+**Rationale**: One migration mechanism gives both existing databases and fresh installations an ordered schema history. Spring Boot documents `classpath:db/migration` as Flyway's default and requires the database-specific Flyway module for PostgreSQL.
+
+**Validation**: Verify a backed-up existing database can be baselined and migrated without losing links or clicks, and a clean database can be initialized from the versioned scripts.
+
+Source: [Spring Boot database initialization and Flyway](https://docs.spring.io/spring-boot/how-to/data-initialization.html).
 
 ## Health and operations
 
