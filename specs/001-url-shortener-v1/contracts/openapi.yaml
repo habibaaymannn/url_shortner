@@ -1,0 +1,206 @@
+openapi: 3.1.0
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: Public short-link creation, redirects, and statistics. No login is required.
+servers:
+  - url: https://short.ly
+paths:
+  /api/urls:
+    post:
+      tags: [Urls]
+      summary: Create a short link
+      description: Public endpoint. Creation requests are rate-limited per client IP; redirects and statistics are not limited by this policy.
+      operationId: createShortUrl
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUrlRequest'
+      responses:
+        '201':
+          description: Short link created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortUrlResponse'
+        '400':
+          description: Destination or alias is invalid
+          content:
+            text/plain:
+              schema:
+                type: string
+        '409':
+          description: Requested alias is already in use
+          content:
+            text/plain:
+              schema:
+                type: string
+        '429':
+          description: Link-creation rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds until a new creation request is permitted
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            text/plain:
+              schema:
+                type: string
+  /{shortCode}:
+    get:
+      tags: [Redirects]
+      summary: Redirect to the original URL
+      operationId: redirectShortUrl
+      parameters:
+        - name: shortCode
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 20
+      responses:
+        '302':
+          description: Redirect to the original URL
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        '404':
+          description: Short code does not exist
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/urls/{shortCode}/stats:
+    get:
+      tags: [Statistics]
+      summary: Get public link statistics
+      description: Statistics are public by design. Referrers are returned as origins only.
+      operationId: getShortUrlStats
+      parameters:
+        - name: shortCode
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 20
+        - name: limit
+          in: query
+          required: false
+          description: Maximum click records returned; defaults to 50 and is capped at 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the preceding response; records are ordered newest first.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Public link statistics and one page of click records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsResponse'
+        '404':
+          description: Short code does not exist
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    CreateUrlRequest:
+      type: object
+      required:
+        - originalUrl
+      properties:
+        originalUrl:
+          type: string
+          format: uri
+          pattern: '^https?://'
+          maxLength: 2048
+        alias:
+          type: string
+          description: Omit or leave blank to generate a code; otherwise use 3-20 allowed characters.
+          minLength: 0
+          maxLength: 20
+          pattern: '^\s*$|^[A-Za-z0-9_-]{3,20}$'
+    ShortUrlResponse:
+      type: object
+      required:
+        - shortCode
+        - shortUrl
+        - originalUrl
+        - createdAt
+      properties:
+        shortCode:
+          type: string
+        shortUrl:
+          type: string
+          format: uri
+        originalUrl:
+          type: string
+          format: uri
+        createdAt:
+          type: string
+          description: Local date-time in the existing application representation.
+    ClickRecord:
+      type: object
+      required:
+        - clickedAt
+        - referrerOrigin
+      properties:
+        clickedAt:
+          type: string
+          description: Click time in the existing application date-time representation.
+        referrerOrigin:
+          type: string
+          description: Normalized origin only, or direct when the referrer is absent or unusable.
+          example: https://linkedin.com
+    StatsResponse:
+      type: object
+      required:
+        - shortCode
+        - originalUrl
+        - createdAt
+        - totalClicks
+        - clicksByReferrer
+        - clicks
+      properties:
+        shortCode:
+          type: string
+        originalUrl:
+          type: string
+          format: uri
+        createdAt:
+          type: string
+          description: Local date-time in the existing application representation.
+        totalClicks:
+          type: integer
+          format: int64
+        clicksByReferrer:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+          description: Counts grouped by origin; missing or unusable origin is direct.
+        clicks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClickRecord'
+        nextCursor:
+          type:
+            - string
+            - 'null'
